@@ -11,16 +11,17 @@ clean_intermediate_pdf_text_files = {}
     
 def main():
     argparser = argparse.ArgumentParser(description="Makes pdfs searchable using OCR")
-    argparser.add_argument("--no-ocr",help="Disables OCR Processing",action="store_true")
+    argparser.add_argument("--no_ocr",help="Disables OCR Processing",action="store_true")
     argparser.add_argument("--no_pdf",help="Disables PDF Processing and Output",action="store_true")
     argparser.add_argument("--input","-i",help="Input Directory or File",type=str,default='./Input')
     argparser.add_argument("--output","-o",help="Output Directory for finished pdfs",type=str,default='./Output')
     argparser.add_argument("--intermediate","-m",help="Intermediate Directory for build artifacts",type=str,default='./Intermediate')
+    argparser.add_argument("--skip_completed",help="Skip files in Input directory that are present in Output directory",action="store_true")
     args = argparser.parse_args()
     
     input_files = Path(args.input)
     if input_files.is_dir():
-        input_files = list(filter(lambda file: file.is_file() and file.suffix == '.pdf',input_files.iterdir()))
+        input_files = list(filter(lambda file: file.is_file() and file.suffix == '.pdf',input_files.rglob('*')))
         if len(input_files) == 0:
             raise Exception("No valid pdfs in input directory: " + str(input_files))
     elif input_files.is_file() and input_files.suffix == '.pdf':
@@ -36,6 +37,17 @@ def main():
     if not output_directory.is_dir():
         raise Exception("Output path is not a valid directory: " + str(output_directory))
     
+    if args.skip_completed:
+        output_files = list(filter(lambda file: file.is_file() and file.suffix == '.pdf',output_directory.rglob('*')))
+        stripped_output_files = list(map(lambda file: file.parts[1:],output_files))
+        filtered_input_files = []
+        for file_number in range(0, len(input_files)):
+            input_file = input_files[file_number]
+            stripped_input_file = input_file.parts[1:]
+            if stripped_input_file not in stripped_output_files:
+                filtered_input_files.append(input_file)
+        input_files = filtered_input_files
+    
     if not args.no_ocr:
         process_ocr(input_files,intermediate_directory)
     if not args.no_pdf:
@@ -48,7 +60,7 @@ def main():
 # extension - String output file extension
 # Returns string file path for file existing in directory with '-addition' added to name and specified extension
 def notate_and_move_filename(directory,file,filename_addition,extension):
-    return str(directory.joinpath(file.stem + filename_addition + '.'  + extension))
+    return str(directory.joinpath(*file.parts[1:-1]).joinpath(file.stem + filename_addition + '.'  + extension))
 
 # coords - Array of Integer Tuples in OCR Pixel Space
 # height_points - Integer height of pdf in points
@@ -143,16 +155,17 @@ def populate_intermediate_text_pdf_page(intermediate_pdf_text_page,ocr_json):
         x1,y1 = point_coords[1]
         x2,y2 = point_coords[2]
         x3,y3 = point_coords[3]
+        #Top left is origin
         x_center = round((x0+x1+x2+x3)/4,1)
         y_center = round((y0+y1+y2+y3)/4,1)
         text_width = round(max(x1-x0,x3-x2),1)
         text_height = round(max(y2-y0,y3-y1),1)
         x_lower_left = round(x_center - text_width/2,1)
-        y_lower_left = round(y_center - text_height/2,1)
+        y_lower_left = round(y_center + text_height/2,1)
         text = ocr_json["rec_texts"][text_item_number]
         font_name = "Times-Roman"
         font = pymupdf.Font(font_name)
-        font_size_points = text_width/font.text_length(text, fontsize=1)
+        font_size_points = round(text_width/font.text_length(text, fontsize=1),1) if len(text) != 0 else 1
         intermediate_pdf_text_page.insert_text(pymupdf.Point(x_lower_left, y_lower_left),text,fontname=font_name,fontsize=font_size_points)
 
 
