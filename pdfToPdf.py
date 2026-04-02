@@ -10,13 +10,13 @@ pixel_to_point_ratio = 1.0 * pdf_points_per_inch / image_dots_per_inch
 clean_intermediate_pdf_text_files = {}
     
 def main():
-    argparser = argparse.ArgumentParser(description="Makes pdfs searchable using OCR")
+    argparser = argparse.ArgumentParser(description="Makes pdfs searchable using OCR. PDFs can be revised manually via file in intermediate directory.")
     argparser.add_argument("--no_ocr",help="Disables OCR Processing",action="store_true")
     argparser.add_argument("--no_pdf",help="Disables PDF Processing and Output",action="store_true")
     argparser.add_argument("--input","-i",help="Input Directory or File",type=str,default='./Input')
     argparser.add_argument("--output","-o",help="Output Directory for finished pdfs",type=str,default='./Output')
-    argparser.add_argument("--intermediate","-m",help="Intermediate Directory for build artifacts",type=str,default='./Intermediate')
-    argparser.add_argument("--skip_completed",help="Skip files in Input directory that are present in Output directory",action="store_true")
+    argparser.add_argument("--intermediate","-m",help="Intermediate Directory for pdf creation artifacts",type=str,default='./Intermediate')
+    argparser.add_argument("--reprocess_completed",help="Reprocess files in Input directory that are present in Output directory",action="store_true")
     args = argparser.parse_args()
     
     input_files = Path(args.input)
@@ -37,7 +37,7 @@ def main():
     if not output_directory.is_dir():
         raise Exception("Output path is not a valid directory: " + str(output_directory))
     
-    if args.skip_completed:
+    if not args.reprocess_completed:
         output_files = list(filter(lambda file: file.is_file() and file.suffix == '.pdf',output_directory.rglob('*')))
         stripped_output_files = list(map(lambda file: file.parts[1:],output_files))
         filtered_input_files = []
@@ -97,6 +97,7 @@ def process_ocr(input_files,intermediate_directory):
             input_page = input_pdf[page_number]
             intermediate_png_filename = notate_and_move_filename(intermediate_directory,input_file,'-page-' + str(page_number),'png')
             intermediate_png = input_page.get_pixmap(dpi=image_dots_per_inch)
+            Path(intermediate_png_filename).parent.mkdir(parents=True, exist_ok=True)
             intermediate_png.save(intermediate_png_filename)
             input_width_pixels = intermediate_png.width
             input_height_pixels = intermediate_png.height
@@ -143,7 +144,9 @@ def process_pdf(input_files,intermediate_directory,output_directory):
             output_pdf.insert_pdf(intermediate_pdf_visuals,from_page=page_number,to_page=page_number)
             output_page = output_pdf[page_number]
             output_page.show_pdf_page(output_page.rect,intermediate_pdf_text,pno=page_number,overlay=False)
-        output_pdf.save(notate_and_move_filename(output_directory,input_file,'','pdf'))
+        output_pdf_filename = notate_and_move_filename(output_directory,input_file,'','pdf')
+        Path(output_pdf_filename).parent.mkdir(parents=True, exist_ok=True)
+        output_pdf.save(output_pdf_filename)
     
 # intermediate_pdf_text_page - pymupdf Page object appropriately sized
 # ocr_json - JSON object in PaddleOCR output format for single page
